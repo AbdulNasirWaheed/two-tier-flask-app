@@ -1,0 +1,72 @@
+# Backup your old app.py
+cp app.py app.py.backup
+
+# Create new app.py with PyMySQL support
+cat > app.py << 'EOF'
+from flask import Flask, render_template, request, redirect, url_for
+import pymysql
+import os
+
+app = Flask(__name__)
+
+# MySQL Configuration
+app.config['MYSQL_HOST'] = os.environ.get('DB_HOST', 'localhost')
+app.config['MYSQL_USER'] = os.environ.get('DB_USER', 'root')
+app.config['MYSQL_PASSWORD'] = os.environ.get('DB_PASSWORD', 'password')
+app.config['MYSQL_DB'] = os.environ.get('DB_NAME', 'message_db')
+app.config['MYSQL_PORT'] = int(os.environ.get('DB_PORT', 3306))
+
+def get_db_connection():
+    """Create a MySQL database connection"""
+    try:
+        connection = pymysql.connect(
+            host=app.config['MYSQL_HOST'],
+            user=app.config['MYSQL_USER'],
+            password=app.config['MYSQL_PASSWORD'],
+            database=app.config['MYSQL_DB'],
+            port=app.config['MYSQL_PORT'],
+            charset='utf8mb4',
+            cursorclass=pymysql.cursors.DictCursor
+        )
+        return connection
+    except Exception as e:
+        print(f"Database connection error: {e}")
+        return None
+
+@app.route('/', methods=['GET'])
+def index():
+    conn = get_db_connection()
+    messages = []
+    if conn:
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute('SELECT * FROM messages ORDER BY created_at DESC')
+                messages = cursor.fetchall()
+        except Exception as e:
+            print(f"Query error: {e}")
+        finally:
+            conn.close()
+    return render_template('index.html', messages=messages)
+
+@app.route('/add', methods=['POST'])
+def add_message():
+    message = request.form.get('message')
+    if message:
+        conn = get_db_connection()
+        if conn:
+            try:
+                with conn.cursor() as cursor:
+                    cursor.execute('INSERT INTO messages (message) VALUES (%s)', (message,))
+                    conn.commit()
+            except Exception as e:
+                print(f"Insert error: {e}")
+            finally:
+                conn.close()
+    return redirect(url_for('index'))
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=5000, debug=True)
+EOF
+
+# Now run the app
+python app.py
